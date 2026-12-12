@@ -1,9 +1,12 @@
 name: upstream-sync
 
-# 跟上游 release（rc 与正式版）对齐：发现更新的 dsh-v* tag 时，改写 PKGBUILD 的
-# _tag/_commit/pkgver，先验证整条补丁系列还能打上，再提交并打一个 v<版本> tag。
-# 那个 tag 会触发 build.yml 的 tag 构建；构建成功后 auto-release.yml 负责签名与发版。
-# 补丁打不上时不提交，只开一个 issue，避免把坏版本推出去。
+# 同步源是 ffyfox/dsh-desktop-linux（Linux 移植的实际维护者），不是 deepseek-ai 本体：
+# 我们消费的是它维护的补丁系列，所以只需要跟上它的 master。
+#
+# 流程：fetch ffyfox master → 无新提交则退出 → 合并（冲突则开 issue 并停止）→
+# 用合并后的 PKGBUILD 把补丁真正打一遍做验证（注意 --check 是逐个对干净树试打，
+# 对依赖前序补丁的系列天然失败，不能用作验证）→ PKGBUILD 的 _tag 变了就提交并打
+# v<版本>-wuhins tag，由 build.yml 构建、auto-release.yml 签名发版。
 
 on:
   schedule:
@@ -21,111 +24,106 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      UPSTREAM_REPO: ffyfox/dsh-desktop-linux
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: 读取 PKGBUILD 当前跟踪的 tag
-        id: current
+      - name: 拉取上游
         run: |
           set -euo pipefail
-          tag="$(bash -c 'source ./PKGBUILD; printf "%s" "${_tag:-}"')"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "==> 当前跟踪：$tag"
+          git remote add upstream "https://github.com/$UPSTREAM_REPO.git" 2>/dev/null || git remote set-url upstream "https://github.com/$UPSTREAM_REPO.git"
+          git fetch --no-tags upstream master
+          echo "behind=$(git rev-list --count HEAD..upstream/master)" >> "$GITHUB_ENV"
+          git log --oneline HEAD..upstream/master | head -10
 
-      - name: 拉取上游 release tag
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh api --paginate 'repos/deepseek-ai/deepseek-harness/releases?per_page=100' --jq '.[].tag_name' > upstream-tags.txt
-          wc -l upstream-tags.txt
+      - name: 无新提交则退出
+        if: env.behind == '0'
+        run: echo '上游无新提交，无需同步'
 
-      - name: 选出新版本
-        id: pick
-        env:
-          CURRENT_TAG: ${{ steps.current.outputs.tag }}
-        run: node scripts/pick-upstream.mjs upstream-tags.txt "$CURRENT_TAG"
-
-      - name: 解析 tag 指向的 commit
-        id: sha
-        if: steps.pick.outputs.should_bump == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_TAG: ${{ steps.pick.outputs.tag }}
-        run: |
-          set -euo pipefail
-          ref="$(gh api "repos/deepseek-ai/deepseek-harness/git/ref/tags/$UPSTREAM_TAG")"
-          type="$(jq -r '.object.type' <<<"$ref")"
-          sha="$(jq -r '.object.sha' <<<"$ref")"
-          hops=0
-          while [[ "$type" == 'tag' && $hops -lt 5 ]]; do
-            obj="$(gh api "repos/deepseek-ai/deepseek-harness/git/tags/$sha")"
-            type="$(jq -r '.object.type' <<<"$obj")"
-            sha="$(jq -r '.object.sha' <<<"$obj")"
-            hops=$((hops + 1))
-          done
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "无法解析 $UPSTREAM_TAG 的 commit" >&2; exit 1; }
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "==> $UPSTREAM_TAG -> $sha"
-
-      - name: 改写 PKGBUILD
-        if: steps.pick.outputs.should_bump == 'true'
-        env:
-          TAG: ${{ steps.pick.outputs.tag }}
-          SHA: ${{ steps.sha.outputs.sha }}
-          VERSION: ${{ steps.pick.outputs.version }}
-        run: ./scripts/bump-upstream.sh "$TAG" "$SHA" "$VERSION"
-
-      - name: 验证补丁系列仍可打上
-        id: verify
-        if: steps.pick.outputs.should_bump == 'true'
-        continue-on-error: true
-        env:
-          TAG: ${{ steps.pick.outputs.tag }}
-          SHA: ${{ steps.sha.outputs.sha }}
-        run: |
-          ./scripts/fetch-upstream.sh --commit "$SHA" "$TAG"
-          ./scripts/apply-patches.sh --check
-
-      - name: 提交并打 tag
-        if: steps.pick.outputs.should_bump == 'true' && steps.verify.outcome == 'success'
-        env:
-          TAG: ${{ steps.pick.outputs.tag }}
-          VERSION: ${{ steps.pick.outputs.version }}
-          RELEASE_TAG: ${{ steps.pick.outputs.release_tag }}
+      - name: 合并上游
+        id: merge
+        if: env.behind != '0'
         run: |
           set -euo pipefail
           git config user.name 'WU-HINS bot'
           git config user.email 'bot@wu-hins.dev'
-          git add PKGBUILD
-          git commit -m "chore: track upstream $TAG"
-          git tag "$RELEASE_TAG"
-          git push origin "HEAD:${{ github.event.repository.default_branch }}" "$RELEASE_TAG"
-          echo "==> pushed $TAG ($RELEASE_TAG)"
+          if ! git merge --no-edit upstream/master; then
+            echo 'conflict=true' >> "$GITHUB_OUTPUT"
+            git merge --abort || true
+            exit 1
+          fi
+          echo 'conflict=false' >> "$GITHUB_OUTPUT"
+          grep -E '^(pkgver|_tag|_commit)=' PKGBUILD
 
-      - name: 补丁失效时开 issue
-        if: steps.pick.outputs.should_bump == 'true' && steps.verify.outcome != 'success'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.pick.outputs.tag }}
-          VERSION: ${{ steps.pick.outputs.version }}
-          SHA: ${{ steps.sha.outputs.sha }}
+      - name: 安装 jq 与打包依赖无关的最小工具
+        if: env.behind != '0'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq >/dev/null
+
+      - name: 验证补丁系列可打上
+        id: verify
+        if: env.behind != '0'
+        continue-on-error: true
         run: |
           set -euo pipefail
-          title="补丁系列无法应用到上游 $TAG"
-          open="$(gh issue list --state open --limit 100 --json title --jq "[.[] | select(.title == \"$title\")] | length")"
-          if [[ "$open" != '0' ]]; then echo '已存在同名 issue，跳过'; exit 0; fi
+          tag="$(bash -c 'source ./PKGBUILD; printf %s "$_tag"')"
+          commit="$(bash -c 'source ./PKGBUILD; printf %s "$_commit"')"
+          echo "==> 上游 $_tag @ $commit"
+          ./scripts/fetch-upstream.sh --commit "$commit" "$tag"
+          ./scripts/apply-patches.sh
+
+      - name: 补丁打不上时报 issue
+        if: env.behind != '0' && steps.verify.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          title="补丁系列无法应用（$(bash -c 'source ./PKGBUILD; printf %s "$_tag"')）"
+          existing="$(gh issue list --state open --limit 100 --json title --jq '.[].title' | grep -Fxc "$title" || true)"
+          if [[ "$existing" != '0' ]]; then echo '已存在同名 issue'; exit 0; fi
           {
-            echo "upstream-sync 在上游 $TAG（$VERSION）上试打 patches/*.patch 失败，已停止发版。"
+            echo "合并 ffyfox master 后，patches/*.patch 在 $(bash -c 'source ./PKGBUILD; printf %s "$_tag"') 上打不上，已停止发版。"
             echo
             echo '本地复现：'
+            echo '    ./scripts/fetch-upstream.sh --commit <commit> <tag>'
+            echo '    ./scripts/apply-patches.sh'
             echo
-            echo '    ./scripts/fetch-upstream.sh --commit '\"$SHA\"' '$TAG
-            echo '    ./scripts/apply-patches.sh --check'
-            echo
-            echo "运行记录：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } > /tmp/issue.md
           gh issue create --title "$title" --body-file /tmp/issue.md
+
+      - name: 合并冲突时报 issue
+        if: failure() && steps.merge.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          title='与 ffyfox master 合并冲突'
+          existing="$(gh issue list --state open --limit 100 --json title --jq '.[].title' | grep -Fxc "$title" || true)"
+          if [[ "$existing" != '0' ]]; then echo '已存在同名 issue'; exit 0; fi
+          echo "合并 $GITHUB_SERVER_URL/$GITHUB_REPOSITORY 的 ffyfox master 时冲突，需人工处理：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /tmp/issue2.md
+          gh issue create --title "$title" --body-file /tmp/issue2.md
+
+      - name: 版本有变化则提交并打 tag
+        if: env.behind != '0' && steps.verify.outcome == 'success'
+        run: |
+          set -euo pipefail
+          pkgver="$(bash -c 'source ./PKGBUILD; printf %s "$pkgver"')"
+          old_tag="$(git show origin/master:PKGBUILD | bash -c 'source /dev/stdin; printf %s "$_tag"')"
+          new_tag="$(bash -c 'source ./PKGBUILD; printf %s "$_tag"')"
+          git add -A
+          if git diff --cached --quiet; then echo '没有需要提交的改动'; fi
+          git commit -m "sync: 上游 $new_tag（$pkgver）" || echo '无改动可提交'
+          if [[ "$old_tag" == "$new_tag" ]]; then
+            git push origin HEAD:master
+            echo "上游版本未变（$new_tag），只同步代码，不打 tag"
+            exit 0
+          fi
+          release_tag="v${pkgver}-wuhins"
+          git tag -a "$release_tag" -m "DeepSeek Harness Linux $pkgver (WU-HINS signed build)"
+          git push origin HEAD:master
+          git push origin "$release_tag"
+          echo "==> 已打 tag $release_tag，等待 build.yml 构建"
