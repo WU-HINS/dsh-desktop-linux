@@ -122,7 +122,9 @@ jobs:
             echo "上游版本未变（$new_tag），只同步代码，不打 tag"
             exit 0
           fi
-          release_tag="v${pkgver}-wuhins"
+          pkgrel="$(bash -c 'source ./PKGBUILD; printf %s "$pkgrel"')"
+          # build.yml 校验 tag 必须是 v<pkgver> 或 v<pkgver>-<pkgrel>，且 v<pkgver> 已被父仓库占用
+          release_tag="v${pkgver}-${pkgrel}"
           git tag -a "$release_tag" -m "DeepSeek Harness Linux $pkgver (WU-HINS signed build)"
           git push origin HEAD:master
           git push origin "$release_tag"
