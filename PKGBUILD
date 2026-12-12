@@ -16,17 +16,17 @@
 # pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH。
 
 pkgname=dsh-desktop-linux
-pkgver=0.2.2rc5
+pkgver=0.3.0rc1
 pkgrel=1
-_tag='dsh-v0.2.2-rc.5'
-_commit='9c2670d3bce5275e0d1610272958121af87787bb'
+_tag='dsh-v0.3.0-rc.1'
+_commit='bb6cdc38265d7e445b9ae6e18ff025cc918a9b87'
 # GitHub 源码包的顶层目录名 = <repo>-<tag>，tag 自带的 "v" 不剥（实测 dsh-v0.2.1-alpha.2）
 _srcdirname="deepseek-harness-$_tag"
 
 pkgdesc='Official DeepSeek Harness desktop application (Electron shell around a bundled dsh runtime)'
 # 两个架构都出，但都必须在各自的机器上原生打：package-target 的宿主守卫要求宿主架构 == 目标
 # 架构（交叉构建在 prepare 阶段就会去执行目标平台的 Electron/Node/Python）。所以 CI 是两个
-# arch job：x86_64 跑在 ubuntu-latest + archlinux 镜像，aarch64 跑在 ubuntu-24.04-arm +
+# arch job：x86_64 跑在 ubuntu-26.04 + archlinux 镜像，aarch64 跑在 ubuntu-26.04-arm +
 # Arch Linux ARM 镜像。makepkg 侧按 $CARCH 选目标，见 build() 与 package()。
 arch=('x86_64' 'aarch64')
 url='https://github.com/ffyfox/dsh-desktop-linux'
@@ -75,7 +75,7 @@ _dsh_unpacked_dir() {
 }
 
 # 上游的 npm 脚本名用的是 electron-builder 的架构词（x64 / arm64），与目录名
-# （linux-x64 / linux-arm64）不是一个写法：脚本是 package:linux:x64:dir。
+# （linux-x64 / linux-arm64）不是一个写法：脚本是 package:linux:x64:unsigned:dir。
 _dsh_pkgarch() {
   case "${CARCH:-x86_64}" in
     x86_64)  printf 'x64' ;;
@@ -95,7 +95,6 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         '0007-tests-linux-x64-supported.patch'
         '0008-desktop-host-runtime-standalone-node.patch'
         '0009-desktop-packaging-host-runtime.patch'
-        '0010-desktop-linux-policy-opt-out.patch'
         '0011-desktop-linux-package-metadata.patch'
         '0012-desktop-build-commit-release-archive.patch'
         '0013-desktop-linux-tray.patch'
@@ -103,35 +102,36 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         '0017-desktop-host-resources-path.patch'
         '0018-desktop-linux-glass-mode.patch'
         '0019-desktop-linux-frameless.patch'
+        '0020-desktop-linux-cli-command.patch'
         # 补丁系列是文本 diff，装不下托盘 PNG —— GNU patch（makepkg 与 PKGBUILD 都用它）
         # 不支持 git 的二进制补丁。所以这张图作为普通本地 source 平铺过来，由 prepare() 放进源码树。
         'tray-linux.png')
-sha256sums=('4e24e132a9fc267d5cdc5724525873db2575680e073fd2db4519b92553614215'
-            'c033622b52004495bb07612703fcd48613da91be47af8ef18cd27cf3f352b289'
-            '7f3bc091d65f2dc404944cc9200e2108ddf73a57a3cb08fb45bac64eb5908eae'
-            '98c923ed30f1ec038315abead7f38cbb105026f60c42c651c95f16bf5e363cf0'
-            '86ce03a77b1d12570739328bed54a8575e301deed0f48d14c259a7b40c762ddc'
-            '5d17926b28bb6d8cc16565197e9e1dc758a1e003303c52eeaaf8cc39c1f1fd1d'
-            'e5f8d4eac1f3f67011d9213aa269fe458bc51d910c9bb56132eed1993eb6a5b5'
-            '48b5902f9160f7138c2402da666fe1fa41302ebacf651611de29be229158ccd4'
-            '2bae2bcd41cedbf55e782bf833121154f98e47edd72b25bbd83e634c0bbaf06f'
-            '91f31d7726d3c6a4f7f0c91076d058a17f52f044b28db9f03f8c2cda8fafe17e'
-            'e1c9243ca4c39b22db972d4b848671e7f5e0e77485c578c7ced3dbea83c2867b'
+sha256sums=('e2063db02072bce3ccd73f5f60d467f6cdddbe34b5b6a7a671a80184aa0b0deb'
+            'd9d4081efdcb226febdc9ce96a40deac092496b0801e9eb0b96617967f51f73f'
+            'ce4c8042ff0dead0d7133489b274e6d01437fd0d82d48b8e71eef6b238ed790d'
+            'a376d7e818713eeda2523c4390da9a939d2bba49258a2a0ccf6ea0560ab003e7'
+            'c328d62379f6a6ae06cd7779474f9d70b9e62625c26f0d511e3eb423ad39c567'
+            'fb16790fd9d05cb6a61657309ea365e9c00778c0168cd571b79675355a46bf30'
+            'fb20f4e22cd32cce667387864ce9031c87aaf8ce3ee3193bb183382e55dbc683'
+            'bb82d07a8a06b3ef83d7f65cd6301ffa0ad2088859416753ee31380e5aa15df1'
+            'bb06bb49e50c64e414d97ff1b0ad58d43797df9582867eed2d6c1b7ca23f7a05'
+            '23c98eefa83ea7ebc59a26c12c4090057006ca71881ee2745452a85abe021c56'
             'a3ff4a524a4ebe28551797bd36dab7b7139516e668462f054e616e8a521e3e8f'
-            'ecf7ca3233077be8c1cb7da1dd49c525b6ac0e868242396e128dc60e8cbf6352'
-            '3a2500b4a9e82d353fb7a8b6074b1be3a2b5ad4662146c11fafe963adbf4b25e'
-            '03d9fc74bdbcd88c617320f3a13745f8397bdb9861bd7afb28fb4fcebf1a1668'
-            '25dc6ec16f56385f5598378287437f0014ed5ed4fa8884358da11cd15e31a6c4'
-            'f349ce9b4687dea8f6bd7cd72a9fe93ca8f948f11efd4096b8bda3c781eacbca'
-            '998d485bbd9ce5ff24cd70ffe2cc2d0456342e090c2eb118f951ecb96d41ce80'
+            '344ea3db1a2b8c36041dc4d732945524fe7b9953bed272985a00971e9ebb63c6'
+            '4a4db1e084bd9a963e7cc07cec55243d6d179deb364257e3ec20c47a2c3809b4'
+            '0787aa0ff2558e5cf2aa6b7ec7ef1660a4593eddd8c7d8cda815d4387cfb66ea'
+            '452b3a1a17cde01a997b34ea52b8392f40b5ea2c92fa4df434d3d1db2c2eb7a3'
+            'c9552032fff64d8ed3ee4da219cdc7f4b453fb69ca2438224a06591830494d3c'
+            '1810e74d43a114ca07e27b0ce5bc157b2c0990f1eb72aa396655ebdd64302c99'
+            'ff780330913fdfb858e508bae328986868797cfff50c1707a47b603dee8a9cc5'
             'd1153ab7bb1c61ca7f6568b4525f6c3f3c7bf9a9e29af1697f3c02da7dee5322')
 
 prepare() {
   cd "$srcdir"
 
   # makepkg 只在成功后才清 $srcdir。失败重跑时它会重新解包源码包，把补丁改过的文件恢复
-  # 原状，却留下补丁新增的文件（0005 的 .env.linux.example）—— 于是 0005 变成「一半已
-  # 应用」，正向反向都打不上。直接从源码包重建工作树，prepare() 就可以反复执行。
+  # 原状，却留下补丁新增的文件（如 0011 / 0018 / 0019 / 0020 的新文件）—— 于是后续补丁
+  # 变成「一半已应用」，正向反向都打不上。直接从源码包重建工作树，prepare() 就可以反复执行。
   rm -rf "$_srcdirname"
   bsdtar -xf "$srcdir/$pkgname-$pkgver.tar.gz" -C "$srcdir"
   cd "$_srcdirname"
@@ -228,21 +228,11 @@ JS
     fi
   fi
 
-  # Linux 发布设置：APP_ID 必填。MAINTAINER/HOMEPAGE 只在打 deb/rpm 时要（fpm 的 control
-  # 缺这两项会拒收），本包只出未打包目录，所以不需要。
-  # 强制更新策略通道是 Windows/macOS 专有的：Linux 产物没有更新通道，所以不嵌入策略、不轮询，
-  # 上游要求必填的 *_ORIGIN 在这里用不到。
-  cat > apps/desktop/.env.linux <<EOF
-DSH_DESKTOP_APP_ID=com.deepseek.harness
-EOF
-
-  # 发布设置只能来自文件（环境里的同名变量会被 desktop-package-environment 剥掉），所以要让
-  # 构建期内部的 pnpm 走镜像源、必须写进 .env.linux。打包者用环境变量传入，不传则保持上游默认
-  # （registry.npmjs.org —— 本机实测单条请求要 30–40 秒，payload 安装会直接超时失败）：
+  # 上游 0.3.0 的 --unsigned 路径不读 .env.linux（localUnsignedPackageEnvironment 直接给出
+  # APP_ID=com.deepseek.harness），所以这里不再写发布设置文件。构建期内部的 pnpm 要走镜像源时，
+  # 直接把 DSH_DESKTOP_NPM_REGISTRY 传进环境即可（它不在被剥离的发布设置名单里）：
   #   DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com makepkg -C -s --nocheck
-  if [[ -n "${DSH_DESKTOP_NPM_REGISTRY:-}" ]]; then
-    printf 'DSH_DESKTOP_NPM_REGISTRY=%s\n' "$DSH_DESKTOP_NPM_REGISTRY" >> apps/desktop/.env.linux
-  fi
+  # （本机实测 registry.npmjs.org 单条请求要 30–40 秒，payload 安装会直接超时失败。）
 
   "$PNPM" install --frozen-lockfile
 
@@ -273,7 +263,7 @@ EOF
     error "不支持的目标架构：${CARCH:-未设置}"
     return 1
   fi
-  "$PNPM" --dir apps/desktop run "package:linux:${pkgarch}:dir"
+  "$PNPM" --dir apps/desktop run "package:linux:${pkgarch}:unsigned:dir"
 }
 
 package() {

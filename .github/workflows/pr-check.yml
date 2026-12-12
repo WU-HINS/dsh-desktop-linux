@@ -1,0 +1,36 @@
+name: pr-check
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-check:
+    name: static-check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 本地静态检查（语法 / PKGBUILD / 补丁登记 / 文档 / Workflow / ShellCheck）
+        run: ./scripts/check-static.sh --require-shellcheck
+
+      - name: 拉上游并顺序打补丁
+        run: |
+          ./scripts/fetch-upstream.sh
+          ./scripts/apply-patches.sh
+
+      - name: 双路线补丁一致性与上游源码包校验
+        run: ./scripts/check-static.sh --upstream-only

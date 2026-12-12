@@ -7,9 +7,9 @@ Ports the **packaging pipeline** of the official
 (the Electron application in `apps/desktop`) to Linux, producing
 AppImage / deb / rpm / Arch packages.
 
-Upstream does not support Linux today; this project fills that gap: it teaches
-the official packaging pipeline about `linux-x64` and `linux-arm64` and emits
-installable artifacts.
+Upstream currently ships x64 AppImage packaging; this project adds
+deb / rpm / Arch, arm64, and the Linux desktop experience (tray, frameless mode,
+glass mode, and the CLI command menu).
 
 <p align="center">
   <img src="docs/screenshot.png" alt="The DeepSeek Harness desktop interface in normal mode (KDE)"><br>
@@ -66,7 +66,6 @@ The window then resembles the official Windows desktop app:
 
 - The system title bar is removed, and the top in-page strip handles dragging and double-click maximize / restore; the style, count, and placement of the window control buttons follow the system GTK theme and decoration layout.
 - **Exclusive with glass mode**: when both variables are `1`, frameless wins and glass mode turns itself off.
-- **Left-side button limitation**: when the system places window buttons on the left, the in-page menus shift right to clear them, but the sidebar toggle at the top is not fully adapted yet.
 
 ### Glass mode
 
@@ -87,7 +86,7 @@ The window then resembles the official macOS desktop app:
 
 ## Building from source
 
-Requirements: Node 24.9+ (**not your distro's own Node** — see below), **pnpm 11**, and git.
+Requirements: Node 24.22.3+ / 26.13.1+ (**not your distro's own Node** — see below), **pnpm 11**, and git.
 Building the rpm additionally needs `rpmbuild` on the system.
 
 ```bash
@@ -105,11 +104,11 @@ pnpm --dir upstream install --frozen-lockfile # install upstream workspace depen
 
 Artifacts land in `upstream/apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/` (on arm64: `targets/linux-arm64/…`; `build.sh` picks the target from `uname -m`, and cross-building is not supported).
 
-The deb / rpm `Maintainer` and `Homepage` come from `upstream/apps/desktop/.env.linux` (generated automatically from `.env.linux.example` on the first `build.sh` run; only that file is read, and same-named environment variables are ignored).
+The deb / rpm `Maintainer` and `Homepage` come from `DSH_DESKTOP_LINUX_MAINTAINER` / `DSH_DESKTOP_LINUX_HOMEPAGE` exported by `build.sh` (defaults in the script; override with the same-named environment variables). Upstream 0.3.0's `--unsigned` path no longer reads `.env.linux`.
 
 ### Hard requirements
 
-- **Node 24.9+ (with TypeScript type stripping enabled)**: some distro Node packages strip this feature and fail on the very first build step; use an official build from nodejs.org.
+- **Node 24.22.3+ or 26.13.1+ (with TypeScript type stripping enabled)**: some distro Node packages strip this feature and fail on the very first build step; use an official build from nodejs.org.
 - **pnpm 11 (installed via npm or corepack)**: upstream declares `packageManager: pnpm@11.28.5`, and build scripts invoke the `pnpm` entry directly under `node`. The official standalone installer, Homebrew, and some rolling-release system packages (such as Arch Linux's pnpm 12 after self-management switches to `@pnpm/exe`) provide a native binary entry and fail with `SyntaxError`; `build.sh` and `PKGBUILD` automatically fall back to an isolated copy at `~/.local/share/dsh-pnpm-11` when the system `pnpm` is unusable, which you can prepare in advance:
 
   ```bash
@@ -172,8 +171,8 @@ problem, please open an [issue](https://github.com/ffyfox/dsh-desktop-linux/issu
 - **GNOME shows no tray by default — install and enable the extension.** Install `gnome-shell-extension-appindicator` (preinstalled on Ubuntu; install manually on Debian / Fedora), **log out and back in**, then enable `ubuntu-appindicators@ubuntu.com`. Without an active tray host, a hidden window can only be recovered by launching the application again.
 - **The AppImage needs FUSE 2 (`libfuse.so.2`) on the system.** Mainstream distributions now install only FUSE 3 by default, so running the AppImage directly fails with `dlopen(): error loading libfuse.so.2`. Install the matching package — Fedora `sudo dnf install fuse-libs`, Debian 13 and Ubuntu 24.04+ `sudo apt install libfuse2t64` (`libfuse2` on Ubuntu 22.04) — or bypass it with `APPIMAGE_EXTRACT_AND_RUN=1 ./deepseek-harness-*.AppImage`.
 - **No auto-update.** Upstream's update channels only target Windows and macOS; the Linux build embeds no update policy and does not auto-update.
-- **No "install the command line tool" entry.** Upstream only implements the menu action that adds `dsh` to PATH on macOS and Windows; to use `dsh` in a terminal, install it yourself or invoke the bundled `resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js` (with the node under `resources/runtime/primary-runtime`).
-- **Unsigned.** Artifacts are unsigned builds.
+- **AppImage does not offer "Manage dsh Command…".** AppImage mounts at a temporary directory on each launch, so a persistent symlink cannot point into it; for the terminal command, use the deb / rpm / Arch package or install the official CLI separately.
+- **Unsigned.** Artifacts are unsigned builds; releases include `SHA256SUMS` and GitHub build provenance.
 - **Platform sees a Linux client as macOS.** Upstream maps client identity with `platform === 'win32' ? 'desktop-win' : 'desktop-mac'`, so Linux lands on `desktop-mac` (`device_model` in the same request is still `linux-x64` or `linux-arm64`).
 
 ## License
