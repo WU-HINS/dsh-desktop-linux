@@ -180,3 +180,23 @@ problem, please open an [issue](https://github.com/ffyfox/dsh-desktop-linux/issu
 MIT
 
 DeepSeek Harness itself is developed by DeepSeek. This project is an independent community effort; it is not an official DeepSeek product and is not affiliated with DeepSeek.
+
+## Upgrading (WU-HINS)
+
+`scripts/dsh-update.sh` consumes upstream releases directly; nothing is rebuilt locally.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/WU-HINS/dsh-desktop-linux/master/scripts/dsh-update.sh
+chmod +x dsh-update.sh
+./dsh-update.sh --check          # report whether a newer release exists
+sudo ./dsh-update.sh             # upgrade (deb/appimage/rpm/arch picked automatically)
+```
+
+Behaviour:
+
+- Default source is `ffyfox/dsh-desktop-linux` (this repository's upstream); `--repo=` switches to `WU-HINS/dsh-desktop-linux` for GPG-signed builds.
+- Version comparison understands `0.2.1~rc.2`, `0.2.2rc5` and `0.2.2-rc.5`, comparing rc numbers numerically.
+- Downloads are checked against the release `SHA256SUMS`/`SHA256SUMS.txt`; when `.asc` and `PUBKEY.asc` are published, the signature is verified too.
+- deb/rpm/arch go through the system package manager; AppImage lands in `~/Applications/DeepSeek-Harness.AppImage` with the previous copy kept as `.prev`.
+- `--tag=v0.2.2rc5` pins a version (rollback), `--dry-run` downloads and verifies without installing.
+
